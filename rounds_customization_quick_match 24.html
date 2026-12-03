@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ROUNDS Clone - Multiplayer Arena</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+    body, html { margin: 0; padding: 0; overflow: hidden; background-color: #0a192f; color: white; font-family: 'Inter', sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+        canvas { background-color: #0a192f; box-shadow: 0 0 30px rgba(0,0,0,0.9); max-width: 100%; max-height: 100%; }
+        
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; flex-direction: column; }
+        .interactive { pointer-events: auto; }
+        .hidden { display: none !important; }
+        
+        /* Upgrade Cards */
+        @keyframes cardSpawn {
+            0% { transform: translateY(150px) scale(0.8) rotate(10deg); opacity: 0; }
+            100% { transform: translateY(0) scale(1) rotate(0); opacity: 1; }
+        }
+        .upgrade-card { 
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+            cursor: pointer; 
+            transform-origin: bottom center; 
+            opacity: 0; 
+            animation: cardSpawn 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        .upgrade-card:hover { transform: scale(1.1) translateY(-15px) !important; box-shadow: 0px 20px 0px rgba(0,0,0,1); z-index: 50; filter: brightness(1.1); }
+        .card-tag { cursor: help; transition: all 0.2s; }
+        .card-tag:hover { transform: translateY(-2px); filter: brightness(1.2); }
+        
+        /* Mobile Controls */
+        .mobile-ui { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+        .half-screen { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; }
+        .left-half { left: 0; }
+        .right-half { right: 0; }
+        
+        .joystick-base { width: 100px; height: 100px; border-radius: 50%; background: rgba(0, 0, 0, 0.15); border: 3px solid rgba(0, 0, 0, 0.3); position: absolute; pointer-events: auto; touch-action: none; }
+        .joystick-stick { width: 40px; height: 40px; border-radius: 50%; background: rgba(0, 0, 0, 0.5); position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+        .action-btn { width: 70px; height: 70px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); border: 3px solid rgba(0, 0, 0, 0.4); position: absolute; pointer-events: auto; touch-action: none; display: flex; justify-content: center; align-items: center; color: black; font-weight: 900; font-size: 14px; text-shadow: 1px 1px 0px white; }
+        .action-btn:active { background: rgba(255, 255, 255, 0.5); transform: scale(0.95); }
+        
+        .bg-dark { background-color: #0a192f; }
+        
+        /* Customization Text override */
+        #screen-customize label, #screen-customize input, #screen-customize select { color: #000000 !important; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="absolute top-4 left-4 text-white/50 font-black text-sm tracking-widest z-50 pointer-events-none">v4.0</div>
+    <div id="ping-display" class="absolute top-4 right-4 text-blue-400 font-bold text-sm tracking-widest z-50 pointer-events-none hidden">HTTP RELAY ACTIVE</div>
+    
+    <canvas id="gameCanvas" width="1280" height="720"></canvas>
+    
+    <!-- UI Layer -->
+    <div id="ui-layer" class="ui-layer">
+        
+        <!-- Main Menu -->
+        <div id="screen-menu" class="interactive absolute inset-0 bg-dark flex flex-col items-center justify-center">
+            <h1 class="text-7xl font-black mb-2 text-white tracking-tighter" style="-webkit-text-stroke: 2px black;">ROUNDS</h1>
+            <p class="text-gray-300 mb-10 font-bold tracking-widest uppercase">Clone Edition</p>
+            
+            <div id="menu-actions" class="flex flex-col gap-4 w-72">
+                <button id="btn-play-local" class="w-full py-4 bg-yellow-400 border-4 border-black hover:bg-yellow-300 text-black rounded-xl font-black text-xl shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">Local 2-Player</button>
+                <button id="btn-play-bot" class="w-full py-4 bg-white border-4 border-black hover:bg-gray-100 text-black rounded-xl font-black text-xl shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">Play vs Bot</button>
+                
+                <button id="btn-customize" class="w-full py-4 bg-purple-500 border-4 border-black hover:bg-purple-400 text-white rounded-xl font-black text-xl shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)] mt-2">Customize Character</button>
+
+                <div class="h-1 w-full bg-white/20 rounded my-2"></div>
+                
+                <div id="auth-loading" class="text-yellow-400 text-center font-bold text-sm hidden">Connecting...</div>
+                
+                <button id="btn-quick-match" class="w-full py-4 bg-green-500 border-4 border-black hover:bg-green-400 text-white rounded-xl font-black text-xl shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">Quick Match</button>
+                <button id="btn-create-room" class="w-full py-4 bg-blue-500 border-4 border-black hover:bg-blue-400 text-white rounded-xl font-black text-xl shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">Host Online Room</button>
+                <div id="join-container" class="flex gap-2">
+                    <input type="text" id="input-room-code" placeholder="CODE" class="w-full px-3 py-4 bg-gray-800 border-4 border-black rounded-xl text-center text-white font-black uppercase text-xl focus:outline-none" maxlength="6">
+                    <button id="btn-join-room" class="px-4 py-4 bg-red-500 border-4 border-black hover:bg-red-400 text-white rounded-xl font-black text-xl shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">JOIN</button>
+                </div>
+                <div id="auth-error" class="text-red-400 text-center font-bold text-sm hidden"></div>
+            </div>
+        </div>
+
+        <!-- Lobby Screen -->
+        <div id="screen-lobby" class="interactive absolute inset-0 bg-dark/95 backdrop-blur flex flex-col items-center justify-center hidden z-40">
+            <h2 class="text-4xl font-black mb-4 text-white" id="lobby-status-text">WAITING FOR OPPONENT</h2>
+            <p class="text-gray-400 mb-2 font-bold">Share this code with your friend:</p>
+            <div class="bg-white border-4 border-black rounded-xl px-8 py-4 mb-4 text-center flex items-center gap-4 shadow-[8px_8px_0px_rgba(0,0,0,1)]">
+                <span id="display-room-code" class="text-6xl font-black text-black select-all tracking-widest">----</span>
+            </div>
+            <button id="btn-copy-code" class="px-6 py-3 mb-8 bg-blue-500 border-2 border-black hover:bg-blue-400 text-white rounded font-bold shadow-[4px_4px_0px_rgba(0,0,0,1)]">Copy Code</button>
+            <button id="btn-leave-lobby" class="px-6 py-2 bg-gray-600 border-2 border-black hover:bg-gray-500 text-white rounded font-bold shadow-[2px_2px_0px_rgba(0,0,0,1)]">Cancel</button>
+        </div>
+
+        <!-- Customize Screen -->
+        <div id="screen-customize" class="interactive absolute inset-0 bg-dark flex flex-col items-center justify-center hidden z-40">
+            <h2 class="text-5xl font-black mb-6 text-white tracking-tighter" style="-webkit-text-stroke: 2px black;">CUSTOMIZE</h2>
+            
+            <div class="bg-white border-4 border-black rounded-xl p-6 shadow-[8px_8px_0px_rgba(0,0,0,1)] flex flex-col items-center gap-4 max-w-md w-full">
+                <canvas id="previewCanvas" width="200" height="200" class="bg-gray-200 border-4 border-black rounded-xl shadow-[inset_4px_4px_0px_rgba(0,0,0,0.1)]"></canvas>
+                
+                <div class="w-full mb-2">
+                    <label class="block font-black mb-1 uppercase tracking-tight">Username</label>
+                    <input type="text" id="input-username" placeholder="Enter Name" class="w-full border-4 border-black p-2 font-bold text-lg rounded-lg outline-none bg-gray-100 text-center uppercase" maxlength="12">
+                </div>
+
+                <div class="flex gap-4 w-full">
+                    <div class="flex-1">
+                        <label class="block font-black mb-1 uppercase tracking-tight">Hat</label>
+                        <select id="select-hat" class="w-full border-4 border-black p-2 font-bold text-lg rounded-lg outline-none bg-gray-100 cursor-pointer">
+                            <option value="none">None</option>
+                            <option value="crown">Crown</option>
+                            <option value="tophat">Top Hat</option>
+                            <option value="cowboy">Cowboy</option>
+                            <option value="cap">Cap</option>
+                            <option value="headband">Bandana</option>
+                            <option value="halo">Halo</option>
+                            <option value="horns">Horns</option>
+                            <option value="sombrero">Sombrero</option>
+                            <option value="pirate">Pirate</option>
+                            <option value="wizard">Wizard</option>
+                            <option value="chef">Chef</option>
+                            <option value="helmet">Knight</option>
+                            <option value="beanie">Beanie</option>
+                        </select>
+                    </div>
+                    <div class="flex-1">
+                        <label class="block font-black mb-1 uppercase tracking-tight">Face</label>
+                        <select id="select-face" class="w-full border-4 border-black p-2 font-bold text-lg rounded-lg outline-none bg-gray-100 cursor-pointer">
+                            <option value="default">Default</option>
+                            <option value="angry">Angry</option>
+                            <option value="happy">Happy</option>
+                            <option value="cyclops">Cyclops</option>
+                            <option value="ninja">Ninja</option>
+                            <option value="sunglasses">Cool</option>
+                            <option value="surprised">Surprised</option>
+                            <option value="derp">Derp</option>
+                            <option value="robot">Robot</option>
+                            <option value="zombie">Zombie</option>
+                            <option value="cute">Cute UwU</option>
+                            <option value="sad">Sad</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex gap-4 w-full mb-2">
+                    <div class="flex-1">
+                        <label class="block font-black mb-1 uppercase tracking-tight">Color</label>
+                        <select id="select-color" class="w-full border-4 border-black p-2 font-bold text-lg rounded-lg outline-none bg-gray-100 cursor-pointer">
+                            <option value="#3b82f6">Blue</option>
+                            <option value="#ef4444">Red</option>
+                            <option value="#10b981">Green</option>
+                            <option value="#f59e0b">Yellow</option>
+                            <option value="#ec4899">Pink</option>
+                            <option value="#8b5cf6">Purple</option>
+                            <option value="#f97316">Orange</option>
+                            <option value="#14b8a6">Teal</option>
+                            <option value="#64748b">Slate</option>
+                            <option value="#000000">Black</option>
+                            <option value="#ffffff">White</option>
+                            <option value="#84cc16">Lime</option>
+                        </select>
+                    </div>
+                    <div class="flex-1">
+                        <label class="block font-black mb-1 uppercase tracking-tight">Gun</label>
+                        <select id="select-gun" class="w-full border-4 border-black p-2 font-bold text-lg rounded-lg outline-none bg-gray-100 cursor-pointer">
+                            <option value="pistol">Pistol</option>
+                            <option value="rifle">Rifle</option>
+                            <option value="shotgun">Shotgun</option>
+                            <option value="sniper">Sniper</option>
+                            <option value="blaster">Blaster</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="flex gap-2 w-full mt-2">
+                    <button id="btn-randomize" class="flex-1 py-4 bg-yellow-400 border-4 border-black hover:bg-yellow-300 text-black rounded-xl font-black text-lg shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">Randomize</button>
+                    <button id="btn-save-customize" class="flex-1 py-4 bg-green-500 border-4 border-black hover:bg-green-400 text-white rounded-xl font-black text-lg shadow-[4px_4px_0px_rgba(0,0,0,1)] transition-transform active:translate-y-1 active:shadow-[0px_0px_0px_rgba(0,0,0,1)]">Save</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- HUD -->
+        <div id="screen-hud" class="absolute top-0 left-0 w-full p-8 flex justify-between items-start hidden pointer-events-none z-30">
+            <!-- Player 1 Score & Cards -->
+            <div class="flex flex-col items-start gap-3">
+                <div class="flex items-center gap-4">
+                    <span id="hud-p1-name" class="text-3xl font-black tracking-wider drop-shadow-md" style="font-family: Impact, sans-serif;">BLUE</span>
+                    <div class="flex flex-col items-start gap-1">
+                        <div id="hud-p1-subscore" class="flex gap-1 mb-1"></div>
+                        <div id="hud-p1-score" class="flex gap-2"></div>
+                    </div>
+                </div>
+                <div id="hud-p1-cards" class="flex gap-2 flex-wrap max-w-[300px]"></div>
+            </div>
+
+            <!-- Player 2 Score & Cards -->
+            <div class="flex flex-col items-end gap-3">
+                <div class="flex items-center gap-4">
+                    <div class="flex flex-col items-end gap-1">
+                        <div id="hud-p2-subscore" class="flex gap-1 mb-1"></div>
+                        <div id="hud-p2-score" class="flex gap-2"></div>
+                    </div>
+                    <span id="hud-p2-name" class="text-3xl font-black tracking-wider drop-shadow-md" style="font-family: Impact, sans-serif;">RED</span>
+                </div>
+                <div id="hud-p2-cards" class="flex gap-2 flex-wrap justify-end max-w-[300px]"></div>
+            </div>
+        </div>
+        
+        <!-- Mobile Controls (Local 2-Player) -->
+        <div id="mobile-controls-local" class="mobile-ui hidden">
+            <div class="half-screen left-half pointer-events-auto">
+                <div id="p1-move" class="joystick-base" style="bottom: 30px; left: 30px;"><div id="p1-move-inner" class="joystick-stick"></div></div>
+                <div id="p1-aim" class="joystick-base border-blue-500" style="bottom: 150px; left: 30px;"><div id="p1-aim-inner" class="joystick-stick bg-blue-500"></div></div>
+                <div id="p1-block" class="action-btn bg-gray-300" style="bottom: 30px; left: 150px;">BLOCK</div>
+            </div>
+            <div class="half-screen right-half pointer-events-auto">
+                <div id="p2-move" class="joystick-base" style="bottom: 30px; right: 30px;"><div id="p2-move-inner" class="joystick-stick"></div></div>
+                <div id="p2-aim" class="joystick-base border-red-500" style="bottom: 150px; right: 30px;"><div id="p2-aim-inner" class="joystick-stick bg-red-500"></div></div>
+                <div id="p2-block" class="action-btn bg-gray-300" style="bottom: 30px; right: 150px;">BLOCK</div>
+            </div>
+        </div>
+
+        <!-- Single Player Mobile Controls -->
+        <div id="mobile-controls-single" class="mobile-ui hidden pointer-events-auto">
+            <div id="s-move" class="joystick-base" style="bottom: 30px; left: 30px;"><div id="s-move-inner" class="joystick-stick"></div></div>
+            <div id="s-block" class="action-btn bg-gray-300" style="bottom: 45px; right: 160px;">BLOCK</div>
+            <div id="s-aim" class="joystick-base border-blue-500" style="bottom: 30px; right: 30px;"><div id="s-aim-inner" class="joystick-stick bg-blue-500"></div></div>
+        </div>
+
+        <!-- Upgrade Screen -->
+        <div id="screen-upgrade" class="interactive absolute inset-0 bg-black/80 backdrop-blur flex flex-col items-center justify-center hidden z-50">
+            <h2 id="upgrade-title" class="text-6xl font-black mb-2 text-white text-center" style="-webkit-text-stroke: 2px black;">PICK AN UPGRADE</h2>
+            <div id="upgrade-cards" class="flex flex-wrap gap-6 max-w-5xl w-full px-4 justify-center items-center p-8">
+                <!-- Cards injected here via JS -->
+            </div>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="screen-gameover" class="interactive absolute inset-0 bg-black/90 backdrop-blur flex flex-col items-center justify-center hidden z-50">
+            <h1 id="gameover-title" class="text-8xl font-black mb-4 uppercase text-white" style="-webkit-text-stroke: 3px black;">MATCH OVER</h1>
+            <button id="btn-back-menu" class="px-8 py-4 mt-8 bg-white border-4 border-black hover:bg-gray-200 text-black rounded-xl font-black text-2xl shadow-[4px_4px_0px_rgba(0,0,0,1)]">Return to Menu</button>
+        </div>
+
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { initializeFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, collection, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'rounds-clone-v5';
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+    
+    let app, auth, db, user;
+    try {
+        app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        // Force pure HTTP polling instead of WebChannel streams to bypass school DPI firewalls
+        db = initializeFirestore(app, {
+            experimentalForceLongPolling: true,
+            useFetchStreams: false
+        });
+    } catch(e) { console.warn("Firebase init skipped", e); }
+
+    // --- Global Game State ---
+// ... existing code ... -->
+    // --- Multiplayer Networking (Firebase HTTP Polling Sync) ---
+    let pollInterval = null;
+    let unsubscribeSnapshot = null;
+    let connectTimeout = null;
+    let pendingActions = [];
+    let lastProcessedActions = new Set();
+    let lastRemoteSyncTime = 0;
+
+    async function initAuth() {
+        if (!auth) return;
+        if (auth.currentUser) {
+            user = auth.currentUser;
+            return;
+        }
+        try {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+            user = auth.currentUser;
+        } catch (e) { console.error("Auth error:", e); }
+    }
+
+    function getRoomRef(rId) {
+        return doc(db, 'artifacts', appId, 'public', 'data', 'rooms', rId);
+    }
+
+    function showError(msg) {
+        document.getElementById('auth-error').textContent = msg;
+        document.getElementById('auth-error').classList.remove('hidden');
+    }
+
+    function broadcastRoomState() {
+        if (localPlayerId === 'p1') {
+            roomState.p1Stats = p1Stats; roomState.p2Stats = p2Stats;
+            roomState.p1Cards = p1Cards; roomState.p2Cards = p2Cards;
+            roomState.p1Score = p1Score; roomState.p2Score = p2Score;
+            roomState.p1SubScore = p1SubScore; roomState.p2SubScore = p2SubScore;
+            
+            if (isOnline && user && roomId) {
+                setDoc(getRoomRef(roomId), { roomState: roomState, updatedAt: Date.now() }, { merge: true }).catch(()=>{});
+            }
+        }
+        applyRoomState(roomState);
+    }
+    
+    function applyRoomState(data) {
+        if (!data) return;
+        roomState = data;
+        p1Score = data.p1Score; p2Score = data.p2Score;
+        p1SubScore = data.p1SubScore; p2SubScore = data.p2SubScore;
+        p1Stats = data.p1Stats; p2Stats = data.p2Stats;
+        p1Cards = data.p1Cards; p2Cards = data.p2Cards;
+        p1Cosmetics = data.p1Cosmetics; p2Cosmetics = data.p2Cosmetics;
+        currentMapIndex = data.mapIndex;
+        updateHUD();
+
+        if (data.state === 'playing' && currentGameState !== 'PLAYING') {
+            if (connectTimeout) { clearTimeout(connectTimeout); connectTimeout = null; }
+            initAudio();
+            startRound();
+        }
+        else if (data.state === 'playing_next' && currentGameState !== 'PLAYING') {
+            if (connectTimeout) { clearTimeout(connectTimeout); connectTimeout = null; }
+            initAudio();
+            startRound();
+        }
+        else if (data.state === 'upgrading' && currentGameState !== 'UPGRADE') { currentGameState = 'UPGRADE'; showOnlineUpgradeScreen(data); }
+        else if (data.state === 'game_over' && currentGameState !== 'GAMEOVER') {
+            currentGameState = 'GAMEOVER'; showScreen('gameover');
+            const winnerCosmetics = p1Score >= MAX_SCORE ? p1Cosmetics : p2Cosmetics;
+            document.getElementById('gameover-title').textContent = (winnerCosmetics.name || (p1Score >= MAX_SCORE ? "BLUE" : "RED")).toUpperCase() + " WINS!";
+            document.getElementById('gameover-title').style.color = winnerCosmetics.color || (p1Score >= MAX_SCORE ? '#3b82f6' : '#ef4444');
+        }
+    }
+
+    function syncAction(actionType, data) {
+        if (!isOnline) return;
+        pendingActions.push({ id: Math.random().toString(36).substr(2, 8), action: actionType, data: data || {} });
+    }
+    
+    function executeRemoteAction(payload) {
+        const remotePlayer = localPlayerId === 'p1' ? p2Player : p1Player;
+        if (payload.action === 'shoot' && remotePlayer) {
+            remotePlayer.ammo--; playSound('shoot'); spawnParticles(remotePlayer.x, remotePlayer.y, '#fbbf24', 8);
+            bullets.push(new Bullet(payload.data.x, payload.data.y, payload.data.angle, remotePlayer.stats, remotePlayer.id, remotePlayer.color));
+            shakeAmount = Math.max(shakeAmount, 5);
+        } else if (payload.action === 'block' && remotePlayer) {
+            playSound('block'); remotePlayer.blockActiveTime = 0.5; spawnParticles(remotePlayer.x, remotePlayer.y, '#ffffff', 20);
+        } else if (payload.action === 'hit') {
+            const target = payload.data.targetId === 'p1' ? p1Player : p2Player;
+            if (target) {
+                target.hp -= payload.data.damage;
+                target.hitFlash = 1.0; playSound('hit');
+                spawnFloatingText(payload.data.x, payload.data.y - 40, Math.round(payload.data.damage), '#ef4444');
+                spawnParticles(payload.data.x, payload.data.y, payload.data.pColor, 25, 1.2); 
+                spawnSplatters(payload.data.x, payload.data.y, payload.data.pColor, 8);
+                shakeAmount = Math.max(shakeAmount, 10);
+                
+                if (payload.data.heal > 0) {
+                    const shooter = payload.data.targetId === 'p1' ? p2Player : p1Player;
+                    if (shooter && shooter.hp > 0) {
+                        shooter.hp = Math.min(shooter.hp + payload.data.heal, shooter.stats.maxHp);
+                        spawnFloatingText(shooter.x, shooter.y - 40, `+${Math.round(payload.data.heal)}`, '#10b981');
+                    }
+                }
+                if (target.hp <= 0) triggerDeath(target);
+            }
+        } else if (payload.action === 'guestPickUpgrade' && localPlayerId === 'p1') {
+            applyUpgradeData(payload.data.upgrade, 'p2'); 
+            roomState.state = 'playing';
+            roomState.mapIndex = Math.floor(Math.random() * MAP_LAYOUTS.length); 
+            broadcastRoomState();
+        }
+    }
+
+    function startCloudSync() {
+        if (!user || !roomId) return;
+        
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        
+        unsubscribeSnapshot = onSnapshot(getRoomRef(roomId), (docSnap) => {
+            if (!docSnap.exists()) return;
+            const data = docSnap.data();
+            lastRemoteSyncTime = Date.now();
+            
+            if (localPlayerId === 'p1' && data.p2Cosmetics && roomState.state === 'waiting') {
+                roomState.p2Cosmetics = data.p2Cosmetics;
+                roomState.state = 'playing';
+                broadcastRoomState();
+            }
+            
+            if (localPlayerId === 'p2' && data.roomState) {
+                applyRoomState(data.roomState);
+            }
+            
+            const remoteSync = localPlayerId === 'p1' ? data.p2Sync : data.p1Sync;
+            if (remoteSync && currentGameState === 'PLAYING') {
+                const remotePlayer = localPlayerId === 'p1' ? p2Player : p1Player;
+                if (remotePlayer) {
+                    remotePlayer.targetX = remoteSync.x; remotePlayer.targetY = remoteSync.y; 
+                    remotePlayer.targetVx = remoteSync.vx; remotePlayer.targetVy = remoteSync.vy; 
+                    remotePlayer.targetAimAngle = remoteSync.aimAngle;
+                }
+            }
+            
+            const remoteActions = localPlayerId === 'p1' ? data.p2Actions : data.p1Actions;
+            if (remoteActions) {
+                remoteActions.forEach(a => {
+                    if (!lastProcessedActions.has(a.id)) {
+                        lastProcessedActions.add(a.id);
+                        if (lastProcessedActions.size > 50) lastProcessedActions.delete(lastProcessedActions.values().next().value);
+                        executeRemoteAction(a);
+                    }
+                });
+            }
+        }, (err) => { console.error("Snapshot error:", err); });
+
+        if (pollInterval) clearInterval(pollInterval);
+        pollInterval = setInterval(async () => {
+            if (currentGameState === 'MENU' || !user || !roomId) { clearInterval(pollInterval); return; }
+            
+            const local = localPlayerId === 'p1' ? p1Player : p2Player;
+            const syncData = local && currentGameState === 'PLAYING' ? { x: local.x, y: local.y, vx: local.vx, vy: local.vy, aimAngle: local.aimAngle } : null;
+            
+            const updatePayload = { updatedAt: Date.now() };
+            if (localPlayerId === 'p1') {
+                updatePayload.p1Sync = syncData;
+                if (pendingActions.length > 0) updatePayload.p1Actions = pendingActions;
+            } else {
+                updatePayload.p2Sync = syncData;
+                if (pendingActions.length > 0) updatePayload.p2Actions = pendingActions;
+                // Re-send join handshake if still waiting in lobby
+                if (currentGameState === 'LOBBY') {
+                    updatePayload.p2Cosmetics = myCosmetics;
+                    updatePayload.status = 'playing';
+                }
+            }
+            
+            try {
+                await setDoc(getRoomRef(roomId), updatePayload, { merge: true });
+                pendingActions = [];
+            } catch(e) {}
+        }, 200); 
+    }
+
+    function generateRoomCode() { return Math.random().toString(36).substring(2, 6).toUpperCase(); }
+
+    async function createOnlineRoom() {
+        document.getElementById('auth-error').classList.add('hidden');
+        document.getElementById('auth-loading').classList.remove('hidden');
+        document.getElementById('auth-loading').textContent = "Creating HTTP Room...";
+
+        if (!user) await initAuth();
+        document.getElementById('auth-loading').classList.add('hidden');
+        if (!user) { showError("Blocked by network firewall."); return; }
+        
+        roomId = generateRoomCode(); localPlayerId = 'p1'; isOnline = true; isLocalMultiplayer = false; isBotMode = false;
+        
+        p1Stats = {...baseStats}; p2Stats = {...baseStats}; p1Cards = []; p2Cards = []; p1Score = 0; p2Score = 0; p1SubScore = 0; p2SubScore = 0;
+        roomState = { state: 'waiting', p1Score: 0, p2Score: 0, p1SubScore: 0, p2SubScore: 0, p1Stats: p1Stats, p2Stats: p2Stats, p1Cards: p1Cards, p2Cards: p2Cards, p1Cosmetics: myCosmetics, p2Cosmetics: { name: 'Player 2', face: 'default', hat: 'none', color: '#ef4444', gun: 'pistol' }, loserId: null, upgrades: [], mapIndex: 0 };
+        
+        try {
+            await setDoc(getRoomRef(roomId), {
+                status: 'waiting',
+                updatedAt: Date.now(),
+                hostId: user.uid,
+                roomState: roomState
+            });
+        } catch(e) { showError("Failed to create room."); return; }
+        
+        document.getElementById('display-room-code').textContent = roomId;
+        document.getElementById('lobby-status-text').textContent = "WAITING FOR OPPONENT";
+        currentGameState = 'LOBBY'; showScreen('lobby');
+        document.getElementById('ping-display').classList.remove('hidden');
+        document.getElementById('ping-display').textContent = "HTTP RELAY ACTIVE";
+        
+        lastRemoteSyncTime = Date.now();
+        startCloudSync();
+    }
+
+    async function joinOnlineRoom(code) {
+        code = code.toUpperCase().trim();
+        if (!code) { showError("Enter a room code first!"); return; }
+
+        document.getElementById('auth-error').classList.add('hidden');
+        document.getElementById('auth-loading').classList.remove('hidden');
+        document.getElementById('auth-loading').textContent = "Finding Room...";
+
+        if (!user) await initAuth();
+        if (!user) {
+            document.getElementById('auth-loading').classList.add('hidden');
+            showError("Blocked by network firewall.");
+            return;
+        }
+        
+        roomId = code; localPlayerId = 'p2'; isOnline = true; isLocalMultiplayer = false; isBotMode = false;
+        
+        try {
+            const roomSnap = await getDoc(getRoomRef(roomId));
+            if (!roomSnap.exists()) {
+                document.getElementById('auth-loading').classList.add('hidden');
+                resetToMenu();
+                showError("Room '" + code + "' not found!");
+                return;
+            }
+            const existingData = roomSnap.data();
+            if (existingData.p2Cosmetics && existingData.status === 'playing') {
+                document.getElementById('auth-loading').classList.add('hidden');
+                resetToMenu();
+                showError("Room '" + code + "' is already full!");
+                return;
+            }
+
+            await setDoc(getRoomRef(roomId), {
+                p2Cosmetics: myCosmetics,
+                status: 'playing',
+                updatedAt: Date.now()
+            }, { merge: true });
+        } catch(e) {
+            document.getElementById('auth-loading').classList.add('hidden');
+            resetToMenu();
+            showError("Could not reach room.");
+            return;
+        }
+        
+        document.getElementById('auth-loading').classList.add('hidden');
+        document.getElementById('ping-display').classList.remove('hidden');
+        document.getElementById('ping-display').textContent = "HTTP RELAY ACTIVE";
+        
+        document.getElementById('display-room-code').textContent = roomId;
+        document.getElementById('lobby-status-text').textContent = "CONNECTING TO HOST...";
+        currentGameState = 'LOBBY'; showScreen('lobby');
+
+        if (connectTimeout) clearTimeout(connectTimeout);
+        connectTimeout = setTimeout(() => {
+            if (currentGameState === 'LOBBY') {
+                resetToMenu();
+                showError("Host timed out. Try hosting or joining again!");
+            }
+        }, 10000);
+        
+        lastRemoteSyncTime = Date.now();
+        startCloudSync();
+    }
+
+    function resetToMenu() {
+        window.quickMatchActive = false;
+        document.getElementById('ping-display').classList.add('hidden');
+        document.getElementById('auth-loading').classList.add('hidden');
+        
+        if (connectTimeout) { clearTimeout(connectTimeout); connectTimeout = null; }
+        if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+        if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+        
+        if (isOnline && localPlayerId === 'p1' && roomId && user) {
+            deleteDoc(getRoomRef(roomId)).catch(()=>{});
+        }
+        
+        roomId = null; isOnline = false; currentGameState = 'MENU';
+        p1Stats = { ...baseStats }; p2Stats = { ...baseStats }; p1Cards = []; p2Cards = [];
+        showScreen('menu');
+    }
+    
+    window.quickMatchActive = false;
+    
+    document.getElementById('btn-quick-match').addEventListener('click', () => {
+        initAudio(); window.quickMatchActive = true;
+        document.getElementById('auth-error').classList.add('hidden');
+        document.getElementById('auth-loading').classList.remove('hidden');
+        document.getElementById('auth-loading').textContent = "Searching HTTP Match...";
+        attemptQuickMatch();
+    });
+    
+    async function attemptQuickMatch() {
+        if (!user) await initAuth();
+        if (!user) { 
+            showError("Network unavailable."); 
+            document.getElementById('auth-loading').classList.add('hidden');
+            return; 
+        }
+        
+        try {
+            const q = collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
+            const querySnapshot = await getDocs(q);
+            
+            let foundRoomId = null;
+            const now = Date.now();
+            
+            querySnapshot.forEach((docSnap) => {
+                const data = docSnap.data();
+                if (data.status === 'waiting' && data.updatedAt > now - 20000 && !data.p2Cosmetics && data.hostId !== user.uid) {
+                    foundRoomId = docSnap.id;
+                }
+            });
+            
+            document.getElementById('auth-loading').classList.add('hidden');
+            if (foundRoomId) {
+                joinOnlineRoom(foundRoomId);
+            } else {
+                createOnlineRoom();
+            }
+        } catch(e) {
+            showError("Matchmaking failed."); 
+            document.getElementById('auth-loading').classList.add('hidden');
+        }
+    }
+
+    document.getElementById('btn-play-local').addEventListener('click', () => {
+        initAudio(); isLocalMultiplayer = true; isBotMode = false; p1Score = 0; p2Score = 0; p1SubScore = 0; p2SubScore = 0; currentMapIndex = 0;
+        p1Stats = { ...baseStats }; p2Stats = { ...baseStats }; p1Cards = []; p2Cards = [];
+        p1Cosmetics = myCosmetics; p2Cosmetics = getRandomCosmetics(); updateHUD(); startRound();
+    });
+
+    document.getElementById('btn-create-room').addEventListener('click', () => { initAudio(); createOnlineRoom(); });
+    document.getElementById('btn-join-room').addEventListener('click', () => { initAudio(); joinOnlineRoom(document.getElementById('input-room-code').value); });
+    document.getElementById('btn-leave-lobby').addEventListener('click', resetToMenu);
+
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+        const el = document.createElement('textarea'); el.value = document.getElementById('display-room-code').textContent; document.body.appendChild(el); el.select();
+        try { document.execCommand('copy'); document.getElementById('btn-copy-code').textContent = "COPIED!"; setTimeout(() => document.getElementById('btn-copy-code').textContent = "Copy Code", 2000); } catch(err) {} document.body.removeChild(el);
+    });
+
+    document.getElementById('btn-play-bot').addEventListener('click', () => {
+        initAudio(); isLocalMultiplayer = false; isBotMode = true; p1Score = 0; p2Score = 0; p1SubScore = 0; p2SubScore = 0; currentMapIndex = 0;
+        p1Stats = { ...baseStats }; p2Stats = { ...baseStats }; p1Cards = []; p2Cards = [];
+        p1Cosmetics = myCosmetics; p2Cosmetics = getRandomCosmetics(); updateHUD(); startRound();
+    });
+
+    document.getElementById('btn-back-menu').addEventListener('click', () => { resetToMenu(); });
+    
+    // --- Customization Logic ---
+    let previewAimAngle = 0;
+    
+    function renderPreview() {
+        if (currentGameState !== 'CUSTOMIZE') return;
+        const pCanvas = document.getElementById('previewCanvas');
+        const pCtx = pCanvas.getContext('2d');
+        pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
+        
+        const dummy = new Player('dummy', '#3b82f6', false, myCosmetics);
+        dummy.x = 100;
+        dummy.y = 120;
+        previewAimAngle += 0.03;
+        dummy.aimAngle = Math.sin(previewAimAngle) * 0.7; // Slowly look back and forth
+        
+        dummy.draw(pCtx);
+        requestAnimationFrame(renderPreview);
+    }
+    
+    document.getElementById('btn-customize').addEventListener('click', () => {
+        currentGameState = 'CUSTOMIZE';
+        document.getElementById('input-username').value = myCosmetics.name;
+        document.getElementById('select-hat').value = myCosmetics.hat;
+        document.getElementById('select-face').value = myCosmetics.face;
+        document.getElementById('select-color').value = myCosmetics.color;
+        document.getElementById('select-gun').value = myCosmetics.gun;
+        showScreen('customize');
+        requestAnimationFrame(renderPreview);
+    });
+    
+    document.getElementById('input-username').addEventListener('input', (e) => {
+        myCosmetics.name = e.target.value.trim() || 'PLAYER';
+    });
+    
+    document.getElementById('select-hat').addEventListener('change', (e) => {
+        myCosmetics.hat = e.target.value;
+    });
+    
+    document.getElementById('select-face').addEventListener('change', (e) => {
+        myCosmetics.face = e.target.value;
+    });
+    
+    document.getElementById('select-color').addEventListener('change', (e) => {
+        myCosmetics.color = e.target.value;
+    });
+
+    document.getElementById('select-gun').addEventListener('change', (e) => {
+        myCosmetics.gun = e.target.value;
+    });
+    
+    document.getElementById('btn-randomize').addEventListener('click', () => {
+        const rc = getRandomCosmetics();
+        myCosmetics.hat = rc.hat;
+        myCosmetics.face = rc.face;
+        myCosmetics.color = rc.color;
+        myCosmetics.gun = rc.gun;
+        document.getElementById('select-hat').value = rc.hat;
+        document.getElementById('select-face').value = rc.face;
+        document.getElementById('select-color').value = rc.color;
+        document.getElementById('select-gun').value = rc.gun;
+    });
+
+    document.getElementById('btn-save-customize').addEventListener('click', () => {
+        localStorage.setItem('roundsCustomization', JSON.stringify(myCosmetics));
+        currentGameState = 'MENU';
+        showScreen('menu');
+    });
+
+    // Pre-warm cloud authentication immediately
+    initAuth();
+
+</script>
+</body>
+</html>
